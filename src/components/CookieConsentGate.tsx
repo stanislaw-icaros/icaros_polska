@@ -10,7 +10,7 @@ import {
   readCookieConsent,
   type CookieConsentPreferences,
 } from "@/lib/cookie-consent";
-import { czyPotwierdzony } from "@/lib/profesjonalista";
+import { czyHostPozaBrama, czyPotwierdzony, czyPozaBrama } from "@/lib/profesjonalista";
 
 const NECESSARY_ONLY: CookieConsentPreferences = {
   necessary: true,
@@ -83,8 +83,13 @@ export default function CookieConsentGate() {
     };
 
     // Najpierw pytamy o status profesjonalisty, dopiero potem o cookies.
-    // Dwa okna naraz na dole ekranu to jedno okno za dużo.
-    if (czyPotwierdzony()) {
+    // Dwa okna naraz na dole ekranu to jedno okno za dużo. Na stronach bez
+    // bramy (landing Cloud, polityki) pytania o status nie ma, więc pas zgody
+    // wjeżdża od razu. Bez tego na /cloud nie pokazywał się wcale i piksel
+    // nie mierzył nikogo, kto wszedł tam pierwszy raz, np. z reklamy.
+    const bezBramy =
+      czyPozaBrama(window.location.pathname) || czyHostPozaBrama(window.location.hostname);
+    if (bezBramy || czyPotwierdzony()) {
       odlicz();
       return () => window.clearTimeout(licznik);
     }
