@@ -14,12 +14,20 @@ import {
   PIPELINE_ID,
   resolveOrganization,
   STAGE_ID_NEW_LEAD,
+  idOpcji,
+  kanalLeada,
 } from "@/lib/pipedrive/client";
 import { sendContactConfirmationEmail } from "@/lib/email/contactConfirmation";
 import { sendLeadNotificationEmail } from "@/lib/email/leadNotification";
 import { addContactToAudience } from "@/lib/email/audience";
 import { evaluateSubmission, getClientIp, isRateLimited } from "@/lib/antispam";
 import { HANDLOWCY } from "@/lib/kalendarz/config";
+
+/** Formularze strony a opcje listy „Źródło formularza” w Pipedrive. */
+const OPCJE_FORMULARZA: Record<string, string> = {
+  "cloud-zamowienie": "Formularz zamówienia Cloud",
+  "Strona główna - formularz główny": "Strona główna — formularz główny",
+};
 
 type ContactPayload = {
   name?: string;
@@ -158,14 +166,26 @@ export async function POST(request: Request) {
     const leadSource = payload.leadSource || "Formularz WWW";
     const formSource = payload.formSource || "Strona główna - formularz główny";
 
-    if (getEnv("PIPEDRIVE_FIELD_LEAD_SOURCE")) {
-      customFields[getEnv("PIPEDRIVE_FIELD_LEAD_SOURCE") as string] = leadSource;
+    // Pola-listy przyjmują identyfikator opcji, pełny tekst źródła jest w notatce.
+    const kanal = kanalLeada(payload.utm?.utm_source);
+    const idZrodla = await idOpcji(
+      "PIPEDRIVE_FIELD_LEAD_SOURCE",
+      kanal === "Meta Ads" ? kanal : leadSource,
+      kanal
+    );
+    if (idZrodla) {
+      customFields[getEnv("PIPEDRIVE_FIELD_LEAD_SOURCE") as string] = idZrodla;
     }
     if (getEnv("PIPEDRIVE_FIELD_PAGE_SOURCE") && payload.page) {
       customFields[getEnv("PIPEDRIVE_FIELD_PAGE_SOURCE") as string] = payload.page;
     }
-    if (getEnv("PIPEDRIVE_FIELD_FORM_SOURCE")) {
-      customFields[getEnv("PIPEDRIVE_FIELD_FORM_SOURCE") as string] = formSource;
+    const idFormularza = await idOpcji(
+      "PIPEDRIVE_FIELD_FORM_SOURCE",
+      OPCJE_FORMULARZA[formSource] ?? formSource,
+      "Inny / do ustalenia"
+    );
+    if (idFormularza) {
+      customFields[getEnv("PIPEDRIVE_FIELD_FORM_SOURCE") as string] = idFormularza;
     }
     if (getEnv("PIPEDRIVE_FIELD_UTM_SOURCE") && payload.utm?.utm_source) {
       customFields[getEnv("PIPEDRIVE_FIELD_UTM_SOURCE") as string] = payload.utm.utm_source;

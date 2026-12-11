@@ -242,3 +242,69 @@ export async function createPerson(options: {
 }
 
 /** Adresy e-mail obu handlowców, do powiadomień o leadzie. */
+
+/**
+ * Pola-listy w Pipedrive („Źródło leadu”, „Źródło formularza”) przyjmują
+ * identyfikator opcji, nie jej nazwę. Tekst wysyłany wprost Pipedrive po
+ * cichu pomijał, więc do grudnia 2026 te pola były puste w każdym dealu.
+ * Opcje czytamy raz na instancję serwera.
+ */
+type OpcjaPola = { id: number; label: string };
+let opcjePol: Promise<Map<string, OpcjaPola[]>> | null = null;
+
+function wczytajOpcjePol(): Promise<Map<string, OpcjaPola[]>> {
+  if (!opcjePol) {
+    opcjePol = callPipedrive<Array<{ key: string; options?: OpcjaPola[] | null }>>(
+      "/dealFields?limit=500"
+    )
+      .then((odpowiedz) => {
+        const mapa = new Map<string, OpcjaPola[]>();
+        for (const pole of odpowiedz.data ?? []) {
+          if (pole.options?.length) mapa.set(pole.key, pole.options);
+        }
+        return mapa;
+      })
+      .catch((blad) => {
+        opcjePol = null;
+        throw blad;
+      });
+  }
+  return opcjePol;
+}
+
+function porownywalne(tekst: string): string {
+  return tekst
+    .toLowerCase()
+    .replace(/[‒-―-]+/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Identyfikator opcji pola-listy po nazwie zmiennej z kluczem pola.
+ * Bez dopasowania zwraca opcję zapasową (jeśli podana), inaczej nic.
+ */
+export async function idOpcji(
+  nazwaZmiennej: string,
+  etykieta: string | undefined,
+  zapasowa?: string
+): Promise<string | undefined> {
+  const klucz = getEnv(nazwaZmiennej);
+  if (!klucz || !etykieta) return undefined;
+  try {
+    const opcje = (await wczytajOpcjePol()).get(klucz) ?? [];
+    const szukaj = (nazwa: string) =>
+      opcje.find((opcja) => porownywalne(opcja.label) === porownywalne(nazwa));
+    const trafienie = szukaj(etykieta) ?? (zapasowa ? szukaj(zapasowa) : undefined);
+    return trafienie ? String(trafienie.id) : undefined;
+  } catch (blad) {
+    console.error("Pipedrive: nie udało się odczytać opcji pól", blad);
+    return undefined;
+  }
+}
+
+/** Kanał leada do pola „Źródło leadu”: reklama Meta po UTM, inaczej strona. */
+export function kanalLeada(utmSource?: string): string {
+  const zrodlo = (utmSource ?? "").toLowerCase();
+  return /^(facebook|fb|instagram|ig|meta)$/.test(zrodlo) ? "Meta Ads" : "Formularz WWW";
+}

@@ -6,6 +6,8 @@ import {
   findPerson,
   etykietyZHandlowcem,
   getEnv,
+  idOpcji,
+  kanalLeada,
   handlowiecZEtykiet,
   KONTO_PIPEDRIVE,
   PIPELINE_ID,
@@ -99,15 +101,19 @@ export type WynikPipedrive = {
   nazwaWlasciciela?: string;
 };
 
-function polaWlasne(dane: DaneRozmowy): Record<string, string> {
+async function polaWlasne(dane: DaneRozmowy): Promise<Record<string, string>> {
   const pola: Record<string, string> = {};
   const ustaw = (nazwaZmiennej: string, wartosc?: string) => {
     const klucz = getEnv(nazwaZmiennej);
     if (klucz && wartosc) pola[klucz] = wartosc;
   };
 
-  ustaw("PIPEDRIVE_FIELD_LEAD_SOURCE", dane.zrodlo);
-  ustaw("PIPEDRIVE_FIELD_FORM_SOURCE", "Kalendarz rozmów");
+  // Pola-listy przyjmują identyfikator opcji; opis źródła rezerwacji jest w notatce.
+  ustaw(
+    "PIPEDRIVE_FIELD_LEAD_SOURCE",
+    await idOpcji("PIPEDRIVE_FIELD_LEAD_SOURCE", kanalLeada(dane.utm?.utm_source))
+  );
+  ustaw("PIPEDRIVE_FIELD_FORM_SOURCE", await idOpcji("PIPEDRIVE_FIELD_FORM_SOURCE", "Kalendarz rozmów"));
   ustaw("PIPEDRIVE_FIELD_PAGE_SOURCE", dane.strona);
   ustaw("PIPEDRIVE_FIELD_UTM_SOURCE", dane.utm?.utm_source);
   ustaw("PIPEDRIVE_FIELD_UTM_MEDIUM", dane.utm?.utm_medium);
@@ -222,7 +228,7 @@ export async function zapiszRozmowe(dane: DaneRozmowy): Promise<WynikPipedrive> 
   if (!personId) throw new Error("Nie udalo sie ustalic person_id w Pipedrive.");
 
   const etapUmowionejRozmowy = Number(getEnv("PIPEDRIVE_STAGE_ID_CALL_BOOKED") || "0");
-  const pola = polaWlasne(dane);
+  const pola = await polaWlasne(dane);
   let dealId = dane.kontekst.dealId;
 
   if (dealId) {
